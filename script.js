@@ -489,11 +489,18 @@ document.getElementById("year").textContent = thisYear;
     }
   }
 
+  // The page starts in ASCII mode without a fade (see .hero-boot in style.css);
+  // hand over to the normal classes once there is something to show.
+  function endBoot() {
+    document.documentElement.classList.remove("hero-boot");
+  }
+
   function frameLoop() {
     const motion = step();
     if (dirty || motion >= 0.01) {
       dirty = false;
       draw();
+      endBoot();
     }
     if (motion >= 0.01) requestAnimationFrame(frameLoop);
     else running = false;
@@ -526,9 +533,9 @@ document.getElementById("year").textContent = thisYear;
 
   function start() {
     try {
-      if (!build()) return;
+      if (!build()) return endBoot();
     } catch (e) {
-      return; // something went wrong: keep the plain photo
+      return endBoot(); // something went wrong: keep the plain photo
     }
     frame.classList.add("ready");
     figure.classList.add("ready");
@@ -571,9 +578,9 @@ document.getElementById("year").textContent = thisYear;
   fetch(LUMA_SRC)
     .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(r.status)))
     .then((buf) => {
-      if (buf.byteLength !== MAP_W * MAP_H) return;
+      if (buf.byteLength !== MAP_W * MAP_H) return endBoot();
       luma = new Uint8Array(buf);
       start();
     })
-    .catch(() => {});
+    .catch(endBoot);
 })();

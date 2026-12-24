@@ -485,6 +485,27 @@ code {
   opacity: 1;
 }
 
+/* First load in ASCII mode (class set in the page head, removed by script.js
+   after the first draw): no photo flash and no fade. If the script never
+   runs, the photo still appears after 3s. */
+.hero-boot .photo-frame img {
+  opacity: 0;
+  transition: none;
+  animation: boot-fallback 0s 3s forwards;
+}
+
+.hero-boot .photo-frame .photo-ascii,
+.hero-boot .photo-frame::after {
+  opacity: 1;
+  transition: none;
+}
+
+@keyframes boot-fallback {
+  to {
+    opacity: 1;
+  }
+}
+
 @media (hover: none) {
   .photo-ascii {
     filter: none;

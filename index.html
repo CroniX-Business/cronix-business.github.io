@@ -18,15 +18,27 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="style.css?v=20261224-2" />
+    <link rel="stylesheet" href="style.css?v=20261224-3" />
+    <!-- brightness map for the hero ASCII, fetched early so it's ready sooner -->
+    <link
+      rel="preload"
+      href="assets/photo-luma.bin?v=20261224"
+      as="fetch"
+      crossorigin
+    />
 
     <script>
       // Apply saved theme before paint to avoid a flash
       document.documentElement.classList.add("js");
+      let heroView = null;
       try {
         const t = localStorage.getItem("theme");
         if (t) document.documentElement.dataset.theme = t;
+        heroView = localStorage.getItem("heroView");
       } catch (e) {}
+      // Start the hero in ASCII mode (unless the visitor picked the photo),
+      // so the photo doesn't flash before script.js draws the characters
+      if (heroView !== "photo") document.documentElement.classList.add("hero-boot");
     </script>
   </head>
 
@@ -499,7 +511,7 @@
       </div>
     </footer>
 
-    <script src="script.js?v=20261224-2"></script>
+    <script src="script.js?v=20261224-3"></script>
     <!-- Visitor stats (GoatCounter: cookie-free, no consent banner needed) -->
     <script
       data-goatcounter="https://cronix-business.goatcounter.com/count"
