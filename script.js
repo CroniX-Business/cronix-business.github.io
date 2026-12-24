@@ -258,7 +258,6 @@ document.getElementById("year").textContent = thisYear;
 (() => {
   const frame = document.querySelector(".photo-frame");
   if (!frame) return;
-  const img = frame.querySelector("img");
   const canvas = frame.querySelector(".photo-ascii");
   const toggle = frame.querySelector(".view-switch");
   const ctx = canvas.getContext("2d");
@@ -281,6 +280,12 @@ document.getElementById("year").textContent = thisYear;
     715, 350, 670, 295, 610, 262,
   ];
 
+  // Precomputed brightness map of assets/photo.jpg: one byte per pixel
+  // (0 = black, 255 = white), row by row, MAP_W × MAP_H.
+  const LUMA_SRC = "assets/photo-luma.bin?v=20261224";
+  const MAP_W = 180;
+  const MAP_H = 240;
+
   const RAMP = " .:-=+*#%@";
   const BUCKETS = 14; // brightness levels, one fillStyle each
   const FULL_IMAGE = true; // true = whole photo as ASCII, false = only the person (BODY)
@@ -296,6 +301,22 @@ document.getElementById("year").textContent = thisYear;
     )},${Math.round(55 + t * 135)})`;
   });
 
+  // Is a point (in photo coordinates) inside the BODY outline? Ray casting.
+  function inBody(px, py) {
+    let inside = false;
+    for (let i = 0, j = BODY.length - 2; i < BODY.length; j = i, i += 2) {
+      const xi = BODY[i];
+      const yi = BODY[i + 1];
+      const xj = BODY[j];
+      const yj = BODY[j + 1];
+      if (yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) {
+        inside = !inside;
+      }
+    }
+    return inside;
+  }
+
+  let luma; // brightness map, filled from LUMA_SRC
   let W, H, dpr, cw, ch, font, radius, push;
   let base, cells, cellX, cellY, rnd, ang;
   let offX, offY, velX, velY, glyph, bucket, order, counts;
@@ -330,36 +351,31 @@ document.getElementById("year").textContent = thisYear;
     radius = RADIUS * ch;
     push = PUSH * radius;
 
-    // Sample the photo and the outline at one pixel per character.
-    const off = document.createElement("canvas");
-    off.width = cols;
-    off.height = rows;
-    const o = off.getContext("2d", { willReadFrequently: true });
-    o.imageSmoothingQuality = "high";
-    o.drawImage(img, 0, 0, cols, rows);
-    const px = o.getImageData(0, 0, cols, rows).data; // throws if the image is cross-origin
-    o.clearRect(0, 0, cols, rows);
-    o.beginPath();
-    for (let i = 0; i < BODY.length; i += 2) {
-      const x = (BODY[i] * cols) / IMG_W;
-      const y = (BODY[i + 1] * rows) / IMG_H;
-      i ? o.lineTo(x, y) : o.moveTo(x, y);
-    }
-    o.closePath();
-    o.fill();
-    const mk = o.getImageData(0, 0, cols, rows).data;
-
+    // Brightness of each character: the average of the map pixels under it.
+    // (No canvas pixel reads, so Brave Shields and similar can't skew it.)
     const n = cols * rows;
     base = new Float32Array(n);
     const list = [];
-    for (let i = 0; i < n; i++) {
-      if (!FULL_IMAGE && mk[i * 4 + 3] < 128) continue;
-      const p = i * 4;
-      base[i] = (0.2126 * px[p] + 0.7152 * px[p + 1] + 0.0722 * px[p + 2]) / 255;
-      list.push(i);
+    for (let r = 0; r < rows; r++) {
+      const y0 = Math.floor((r * MAP_H) / rows);
+      const y1 = Math.max(y0 + 1, Math.floor(((r + 1) * MAP_H) / rows));
+      for (let c = 0; c < cols; c++) {
+        if (!FULL_IMAGE && !inBody(((c + 0.5) * IMG_W) / cols, ((r + 0.5) * IMG_H) / rows)) {
+          continue;
+        }
+        const x0 = Math.floor((c * MAP_W) / cols);
+        const x1 = Math.max(x0 + 1, Math.floor(((c + 1) * MAP_W) / cols));
+        let sum = 0;
+        for (let y = y0; y < y1; y++) {
+          for (let x = x0; x < x1; x++) sum += luma[y * MAP_W + x];
+        }
+        const i = r * cols + c;
+        base[i] = sum / ((x1 - x0) * (y1 - y0) * 255);
+        list.push(i);
+      }
     }
 
-    // Stretch contrast over the body only, so the whole ramp is used.
+    // Stretch contrast over the drawn characters, so the whole ramp is used.
     const vals = list.map((i) => base[i]).sort((a, b) => a - b);
     const lo = vals[Math.floor(vals.length * 0.02)] || 0;
     const hi = vals[Math.floor(vals.length * 0.98)] || 1;
@@ -512,7 +528,7 @@ document.getElementById("year").textContent = thisYear;
     try {
       if (!build()) return;
     } catch (e) {
-      return; // no ASCII (e.g. opened from disk): keep the plain photo
+      return; // something went wrong: keep the plain photo
     }
     frame.classList.add("ready");
     figure.classList.add("ready");
@@ -550,6 +566,14 @@ document.getElementById("year").textContent = thisYear;
     }
   }
 
-  if (img.complete && img.naturalWidth) start();
-  else img.addEventListener("load", start, { once: true });
+  // If the map can't be loaded (e.g. the page was opened from disk), the
+  // card simply keeps the plain photo.
+  fetch(LUMA_SRC)
+    .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(r.status)))
+    .then((buf) => {
+      if (buf.byteLength !== MAP_W * MAP_H) return;
+      luma = new Uint8Array(buf);
+      start();
+    })
+    .catch(() => {});
 })();
