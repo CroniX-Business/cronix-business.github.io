@@ -403,19 +403,151 @@ code {
   content: "";
   position: absolute;
   inset: 16px -16px -16px 16px;
+  z-index: 1;
   border: 2px solid var(--accent);
   border-radius: 22px;
   opacity: 0.5;
+  pointer-events: none;
+}
+
+/* faded copy of the current view (photo or ASCII) inside the offset outline */
+.photo-echo {
+  position: absolute;
+  inset: 16px -16px -16px 16px;
+  border-radius: 22px;
+  overflow: hidden;
+  opacity: 0.3;
+}
+
+.photo-echo .photo-ascii {
+  filter: none;
+}
+
+.photo-frame {
+  position: relative;
+  z-index: 2;
+  aspect-ratio: 3 / 4;
+  border-radius: 22px;
+  overflow: hidden;
+  background: #040806;
+  box-shadow: var(--shadow);
 }
 
 .hero-photo img {
-  position: relative;
+  display: block;
   width: 100%;
-  height: auto;
-  aspect-ratio: 3 / 4;
+  height: 100%;
   object-fit: cover;
-  border-radius: 22px;
-  box-shadow: var(--shadow);
+  transition: opacity 0.45s ease;
+}
+
+/* ASCII version of the photo, drawn by script.js */
+.photo-ascii {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  filter: drop-shadow(0 0 3px rgba(40, 255, 120, 0.45));
+  transition: opacity 0.45s ease;
+}
+
+/* faint CRT scanlines over the ASCII */
+.photo-frame::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0 2px,
+    rgba(0, 0, 0, 0.18) 2px 3px
+  );
+  transition: opacity 0.45s ease;
+}
+
+.hero-photo.ascii .photo-frame img {
+  opacity: 0;
+}
+
+.hero-photo.ascii .photo-frame .photo-ascii,
+.hero-photo.ascii .photo-frame::after {
+  opacity: 1;
+}
+
+/* the outline behind shows the other view: photo under ASCII, ASCII under photo */
+.hero-photo.ready:not(.ascii) .photo-echo img {
+  opacity: 0;
+}
+
+.hero-photo.ready:not(.ascii) .photo-echo .photo-ascii {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .photo-ascii {
+    filter: none;
+  }
+}
+
+.view-switch {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 1;
+  display: none;
+  padding: 4px;
+  gap: 2px;
+  border: 1px solid rgba(60, 255, 140, 0.45);
+  border-radius: 999px;
+  background: rgba(4, 12, 8, 0.72);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  font: 600 0.8rem var(--font-mono);
+  color: #8fdfaa;
+  cursor: pointer;
+}
+
+.photo-frame.ready .view-switch {
+  display: flex;
+}
+
+.view-switch:focus-visible {
+  outline: 2px solid #5f9;
+  outline-offset: 3px;
+}
+
+.view-switch span {
+  position: relative;
+  z-index: 1;
+  min-width: 60px;
+  padding: 9px 12px;
+  text-align: center;
+  transition: color 0.3s ease;
+}
+
+/* sliding thumb behind the active label */
+.view-switch::before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc(50% - 5px);
+  border-radius: 999px;
+  background: #3dff8a;
+  box-shadow: 0 0 12px rgba(61, 255, 138, 0.6);
+  transition: transform 0.3s ease;
+}
+
+.view-switch[aria-checked="false"]::before {
+  transform: translateX(calc(100% + 2px));
+}
+
+.view-switch[aria-checked="true"] .vs-ascii,
+.view-switch[aria-checked="false"] .vs-photo {
+  color: #04140a;
 }
 
 .facts {
@@ -743,7 +875,12 @@ code {
     transition: none;
   }
   .btn,
-  .project {
+  .project,
+  .hero-photo img,
+  .photo-ascii,
+  .photo-frame::after,
+  .view-switch::before,
+  .view-switch span {
     transition: none;
   }
 }

@@ -123,12 +123,31 @@
           </div>
 
           <figure class="hero-photo reveal">
-            <img
-              src="assets/photo.png"
-              alt="Petar Ruškan"
-              width="720"
-              height="960"
-            />
+            <div class="photo-echo" aria-hidden="true">
+              <img src="assets/photo.jpg" alt="" width="720" height="960" decoding="async" />
+              <canvas class="photo-ascii"></canvas>
+            </div>
+            <div class="photo-frame">
+              <img
+                src="assets/photo.jpg"
+                fetchpriority="high"
+                alt="Petar Ruškan"
+                width="720"
+                height="960"
+              />
+              <canvas class="photo-ascii" aria-hidden="true"></canvas>
+              <button
+                class="view-switch"
+                type="button"
+                role="switch"
+                aria-checked="true"
+                aria-label="ASCII prikaz"
+                data-i18n-aria="asciiSwitch"
+              >
+                <span class="vs-ascii">ASCII</span>
+                <span class="vs-photo" data-i18n="photoLabel">Foto</span>
+              </button>
+            </div>
           </figure>
         </div>
 

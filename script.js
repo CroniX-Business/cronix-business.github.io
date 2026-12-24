@@ -19,6 +19,8 @@ const EN = {
     "I write C, C++ and C#. I’m most interested in systems programming, tooling and keeping legacy code alive – and I build web and mobile apps along the way.",
   heroCta: "View projects",
   factLangs: "main languages",
+  photoLabel: "Photo",
+  asciiSwitch: "ASCII view",
 
   aboutTitle: "<span>01</span> About me",
   aboutP1:
@@ -251,3 +253,303 @@ if ("IntersectionObserver" in window) {
 
 // Footer year
 document.getElementById("year").textContent = thisYear;
+
+// ---------- Hero photo as green ASCII that scatters around the cursor ----------
+(() => {
+  const frame = document.querySelector(".photo-frame");
+  if (!frame) return;
+  const img = frame.querySelector("img");
+  const canvas = frame.querySelector(".photo-ascii");
+  const toggle = frame.querySelector(".view-switch");
+  const ctx = canvas.getContext("2d");
+  const figure = frame.closest(".hero-photo");
+  // Faded copy inside the offset outline, mirrored after every draw.
+  const echo = figure.querySelector(".photo-echo .photo-ascii");
+  const echoCtx = echo && echo.getContext("2d");
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+
+  // Outline of the person, in the coordinates of the original 1086×1448 photo
+  // (it is scaled to the grid, so any size of the same photo works).
+  const IMG_W = 1086;
+  const IMG_H = 1448;
+  const BODY = [
+    545, 255, 470, 275, 420, 310, 385, 360, 362, 420, 352, 490, 352, 560, 340,
+    568, 330, 600, 334, 650, 352, 685, 385, 695, 412, 720, 412, 800, 395, 810,
+    320, 850, 220, 890, 120, 945, 40, 1010, 0, 1070, 0, 1448, 1086, 1448, 1086,
+    1060, 1040, 1000, 960, 940, 860, 880, 760, 830, 700, 800, 700, 720, 718,
+    698, 750, 690, 768, 650, 770, 600, 760, 575, 742, 570, 742, 500, 740, 420,
+    715, 350, 670, 295, 610, 262,
+  ];
+
+  const RAMP = " .:-=+*#%@";
+  const BUCKETS = 14; // brightness levels, one fillStyle each
+  const FULL_IMAGE = true; // true = whole photo as ASCII, false = only the person (BODY)
+  const RADIUS = 6; // scatter circle, in character heights
+  const PUSH = 1.1; // how far a character under the cursor flies, × radius
+  const SPRING = 0.12; // pull toward its target position
+  const FRICTION = 0.8; // lower = snappier, higher = more bounce
+
+  const colors = Array.from({ length: BUCKETS }, (_, b) => {
+    const t = b / (BUCKETS - 1);
+    return `rgb(${Math.round(10 + t * 170)},${Math.round(
+      110 + t * 145
+    )},${Math.round(55 + t * 135)})`;
+  });
+
+  let W, H, dpr, cw, ch, font, radius, push;
+  let base, cells, cellX, cellY, rnd, ang;
+  let offX, offY, velX, velY, glyph, bucket, order, counts;
+  let mouse = null;
+  let dirty = true;
+  let running = false;
+  let ascii = true;
+  try {
+    ascii = localStorage.getItem("heroView") !== "photo";
+  } catch (e) {}
+
+  function build() {
+    const box = frame.getBoundingClientRect();
+    if (!box.width || !box.height) return false;
+    W = box.width;
+    H = box.height;
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    if (echo) {
+      echo.width = canvas.width;
+      echo.height = canvas.height;
+    }
+
+    ch = Math.max(6, H / 85);
+    cw = ch * 0.6;
+    const cols = Math.floor(W / cw);
+    const rows = Math.floor(H / ch);
+    const ox = (W - cols * cw) / 2;
+    const oy = (H - rows * ch) / 2;
+    font = `${ch.toFixed(2)}px "JetBrains Mono", ui-monospace, Consolas, monospace`;
+    radius = RADIUS * ch;
+    push = PUSH * radius;
+
+    // Sample the photo and the outline at one pixel per character.
+    const off = document.createElement("canvas");
+    off.width = cols;
+    off.height = rows;
+    const o = off.getContext("2d", { willReadFrequently: true });
+    o.imageSmoothingQuality = "high";
+    o.drawImage(img, 0, 0, cols, rows);
+    const px = o.getImageData(0, 0, cols, rows).data; // throws if the image is cross-origin
+    o.clearRect(0, 0, cols, rows);
+    o.beginPath();
+    for (let i = 0; i < BODY.length; i += 2) {
+      const x = (BODY[i] * cols) / IMG_W;
+      const y = (BODY[i + 1] * rows) / IMG_H;
+      i ? o.lineTo(x, y) : o.moveTo(x, y);
+    }
+    o.closePath();
+    o.fill();
+    const mk = o.getImageData(0, 0, cols, rows).data;
+
+    const n = cols * rows;
+    base = new Float32Array(n);
+    const list = [];
+    for (let i = 0; i < n; i++) {
+      if (!FULL_IMAGE && mk[i * 4 + 3] < 128) continue;
+      const p = i * 4;
+      base[i] = (0.2126 * px[p] + 0.7152 * px[p + 1] + 0.0722 * px[p + 2]) / 255;
+      list.push(i);
+    }
+
+    // Stretch contrast over the body only, so the whole ramp is used.
+    const vals = list.map((i) => base[i]).sort((a, b) => a - b);
+    const lo = vals[Math.floor(vals.length * 0.02)] || 0;
+    const hi = vals[Math.floor(vals.length * 0.98)] || 1;
+    for (const i of list) {
+      const v = Math.min(1, Math.max(0, (base[i] - lo) / (hi - lo || 1)));
+      base[i] = Math.pow(v, 0.9);
+    }
+
+    const m = list.length;
+    cells = Int32Array.from(list);
+    cellX = new Float32Array(m);
+    cellY = new Float32Array(m);
+    rnd = new Float32Array(m);
+    ang = new Float32Array(m);
+    for (let k = 0; k < m; k++) {
+      cellX[k] = ox + (cells[k] % cols) * cw;
+      cellY[k] = oy + Math.floor(cells[k] / cols) * ch;
+      // Each character gets its own push and a slight sideways drift,
+      // so they scatter like loose particles instead of moving as one disc.
+      rnd[k] = 0.45 + Math.random() * 1.1;
+      ang[k] = (Math.random() - 0.5) * 1.1;
+    }
+    offX = new Float32Array(m);
+    offY = new Float32Array(m);
+    velX = new Float32Array(m);
+    velY = new Float32Array(m);
+    glyph = new Uint8Array(m);
+    bucket = new Uint8Array(m);
+    order = new Int32Array(m);
+    counts = new Int32Array(BUCKETS + 1);
+    dirty = true;
+    return true;
+  }
+
+  // Move every character toward where the cursor pushes it, or back home.
+  // Returns how much is still moving, so the loop can stop when calm.
+  function step() {
+    const m = cells.length;
+    const r2 = radius * radius;
+    const mx = mouse ? mouse.x - cw / 2 : 0;
+    const my = mouse ? mouse.y - ch / 2 : 0;
+    let motion = 0;
+    for (let k = 0; k < m; k++) {
+      let tx = 0;
+      let ty = 0;
+      if (mouse) {
+        const dx = cellX[k] - mx;
+        const dy = cellY[k] - my;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < r2) {
+          const d = Math.sqrt(d2) || 0.001;
+          const f = 1 - d / radius;
+          const amt = f * f * push * rnd[k];
+          const c = Math.cos(ang[k]);
+          const s = Math.sin(ang[k]);
+          const ux = dx / d;
+          const uy = dy / d;
+          tx = (ux * c - uy * s) * amt;
+          ty = (ux * s + uy * c) * amt;
+        }
+      }
+      velX[k] = (velX[k] + (tx - offX[k]) * SPRING) * FRICTION;
+      velY[k] = (velY[k] + (ty - offY[k]) * SPRING) * FRICTION;
+      offX[k] += velX[k];
+      offY[k] += velY[k];
+      const v = Math.abs(velX[k]) + Math.abs(velY[k]);
+      if (v > motion) motion = v;
+    }
+    return motion;
+  }
+
+  function draw() {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.font = font;
+    ctx.textBaseline = "top";
+
+    const m = cells.length;
+    const top = RAMP.length - 1;
+    counts.fill(0);
+    for (let k = 0; k < m; k++) {
+      const l = base[cells[k]];
+      const g = Math.round(l * top);
+      glyph[k] = g < 1 ? 1 : g; // dark areas stay faintly visible
+      // Scattered characters light up a little.
+      const moved = Math.min(1, (Math.abs(offX[k]) + Math.abs(offY[k])) / push);
+      let b = Math.floor((l * 0.8 + moved * 0.6) * BUCKETS);
+      b = b < 0 ? 0 : b >= BUCKETS ? BUCKETS - 1 : b;
+      bucket[k] = b;
+      counts[b + 1]++;
+    }
+    for (let b = 0; b < BUCKETS; b++) counts[b + 1] += counts[b];
+    for (let k = 0; k < m; k++) order[counts[bucket[k]]++] = k;
+
+    let start = 0;
+    for (let b = 0; b < BUCKETS; b++) {
+      const end = counts[b];
+      if (end > start) {
+        ctx.fillStyle = colors[b];
+        for (let j = start; j < end; j++) {
+          const k = order[j];
+          ctx.fillText(RAMP[glyph[k]], cellX[k] + offX[k], cellY[k] + offY[k]);
+        }
+      }
+      start = end;
+    }
+
+    if (echoCtx) {
+      echoCtx.clearRect(0, 0, echo.width, echo.height);
+      echoCtx.drawImage(canvas, 0, 0);
+    }
+  }
+
+  function frameLoop() {
+    const motion = step();
+    if (dirty || motion >= 0.01) {
+      dirty = false;
+      draw();
+    }
+    if (motion >= 0.01) requestAnimationFrame(frameLoop);
+    else running = false;
+  }
+
+  function kick() {
+    if (running || !cells) return;
+    running = true;
+    requestAnimationFrame(frameLoop);
+  }
+
+  function show(asAscii) {
+    ascii = asAscii;
+    figure.classList.toggle("ascii", ascii);
+    toggle.setAttribute("aria-checked", String(ascii));
+    mouse = null; // let scattered characters settle back home
+    kick();
+  }
+
+  function track(e) {
+    if (!ascii || still.matches) return;
+    const r = canvas.getBoundingClientRect();
+    mouse = { x: e.clientX - r.left, y: e.clientY - r.top };
+    kick();
+  }
+  function release() {
+    mouse = null;
+    kick();
+  }
+
+  function start() {
+    try {
+      if (!build()) return;
+    } catch (e) {
+      return; // no ASCII (e.g. opened from disk): keep the plain photo
+    }
+    frame.classList.add("ready");
+    figure.classList.add("ready");
+    show(ascii);
+
+    toggle.addEventListener("click", () => {
+      show(!ascii);
+      try {
+        localStorage.setItem("heroView", ascii ? "ascii" : "photo");
+      } catch (e) {}
+    });
+    frame.addEventListener("pointermove", track);
+    frame.addEventListener("pointerdown", track);
+    frame.addEventListener("pointerleave", release);
+    frame.addEventListener("pointercancel", release); // touch turned into a scroll
+    frame.addEventListener("pointerup", (e) => {
+      if (e.pointerType !== "mouse") release(); // finger lifted
+    });
+
+    // Rebuild when the card changes size; redraw once the web font arrives.
+    let timer;
+    new ResizeObserver(() => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        try {
+          if (build()) kick();
+        } catch (e) {}
+      }, 120);
+    }).observe(frame);
+    if (document.fonts) {
+      document.fonts.ready.then(() => {
+        dirty = true;
+        kick();
+      });
+    }
+  }
+
+  if (img.complete && img.naturalWidth) start();
+  else img.addEventListener("load", start, { once: true });
+})();
