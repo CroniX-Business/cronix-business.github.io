@@ -485,6 +485,15 @@ code {
   opacity: 1;
 }
 
+/* In ASCII mode a finger dragged over the card scatters the characters
+   instead of scrolling the page (and long-press doesn't open the image menu). */
+.hero-photo.ascii .photo-frame {
+  touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 /* First load in ASCII mode (class set in the page head, removed by script.js
    after the first draw): no photo flash and no fade. If the script never
    runs, the photo still appears after 3s. */
